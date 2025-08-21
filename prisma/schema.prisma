@@ -1,0 +1,205 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  COMPLIANCE_MANAGER
+  PROCUREMENT_MANAGER
+  SUPPLIER
+  AUDITOR
+}
+
+enum SupplierStatus {
+  GREEN
+  YELLOW
+  RED
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  OVERDUE
+}
+
+enum CMMCLevel {
+  LEVEL_1
+  LEVEL_2
+  LEVEL_3
+}
+
+enum POStatus {
+  BLOCKED
+  RELEASED
+}
+
+model Organization {
+  id          String   @id @default(cuid())
+  name        String
+  domain      String   @unique
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users       User[]
+  contracts   Contract[]
+  suppliers   Supplier[]
+  auditLogs   AuditLog[]
+}
+
+model User {
+  id             String      @id @default(cuid())
+  email          String      @unique
+  name           String
+  passwordHash   String
+  role           UserRole
+  organizationId String
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  auditLogs      AuditLog[]
+  tasks          Task[]
+}
+
+model Contract {
+  id             String      @id @default(cuid())
+  title          String
+  contractNumber String
+  filePath       String
+  organizationId String
+  parsedAt       DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  clauses        Clause[]
+  flowDowns      FlowDown[]
+}
+
+model Clause {
+  id              String    @id @default(cuid())
+  clauseId        String
+  title           String
+  description     String
+  requiredFlowDown Boolean
+  contractId      String
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  contract        Contract  @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  obligations     Obligation[]
+}
+
+model Supplier {
+  id             String         @id @default(cuid())
+  name           String
+  email          String
+  contactPerson  String
+  organizationId String
+  status         SupplierStatus @default(RED)
+  cmmcLevel      CMMCLevel?
+  sprsScore      Int?
+  itarNumber     String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  flowDowns      FlowDown[]
+  obligations    Obligation[]
+  evidence       Evidence[]
+  tasks          Task[]
+  purchaseOrders PurchaseOrder[]
+}
+
+model FlowDown {
+  id         String   @id @default(cuid())
+  contractId String
+  supplierId String
+  poNumber   String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  contract    Contract     @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  supplier    Supplier     @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  obligations Obligation[]
+}
+
+model Obligation {
+  id          String   @id @default(cuid())
+  flowDownId  String
+  clauseId    String
+  supplierId  String
+  completed   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  flowDown    FlowDown @relation(fields: [flowDownId], references: [id], onDelete: Cascade)
+  clause      Clause   @relation(fields: [clauseId], references: [id], onDelete: Cascade)
+  supplier    Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  evidence    Evidence[]
+  tasks       Task[]
+}
+
+model Evidence {
+  id           String   @id @default(cuid())
+  supplierId   String
+  obligationId String?
+  fileName     String
+  filePath     String
+  fileType     String
+  description  String?
+  uploadedAt   DateTime @default(now())
+
+  supplier     Supplier    @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  obligation   Obligation? @relation(fields: [obligationId], references: [id], onDelete: SetNull)
+}
+
+model Task {
+  id           String     @id @default(cuid())
+  supplierId   String
+  obligationId String?
+  assignedById String
+  title        String
+  description  String
+  dueDate      DateTime
+  status       TaskStatus @default(PENDING)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  supplier     Supplier    @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  obligation   Obligation? @relation(fields: [obligationId], references: [id], onDelete: SetNull)
+  assignedBy   User        @relation(fields: [assignedById], references: [id])
+}
+
+model PurchaseOrder {
+  id         String   @id @default(cuid())
+  poNumber   String   @unique
+  supplierId String
+  status     POStatus @default(BLOCKED)
+  amount     Float?
+  description String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  supplier   Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String?
+  action         String
+  entityType     String
+  entityId       String
+  oldValues      Json?
+  newValues      Json?
+  timestamp      DateTime @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+}
